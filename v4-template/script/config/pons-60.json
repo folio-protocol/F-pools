@@ -1,0 +1,32 @@
+{
+    "chainName": "Robinhood Chain Mainnet",
+    "chainId": 4663,
+
+    "quoteToken": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "quoteSymbol": "USDG",
+
+    "underlyingToken": "0x39dBED3a2bd333467115dE45665cC57F813C4571",
+    "underlyingSymbol": "PONS",
+
+    "synthName": "PONSx5-60s",
+    "synthSymbol": "PONSx5-60s",
+
+    "oracleKind": "crypto",
+    "twapPool": "0x7A192E71564ec66eE0763e328a3Ac274942dE4e1",
+    "twapWindow": 60,
+    "minLiquidity": "100000000000000000",
+
+    "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+
+    "poolFee": 3000,
+    "tickSpacing": 60,
+
+    "swapFeeBps": 30,
+    "protocolFeeBps": 5000,
+    "mintFeeBps": 10,
+    "redeemFeeBps": 10,
+    "protocolTreasury": "0x0000000000000000000000000000000000000000",
+    "maxLeverageWad": "5000000000000000000",
+
+    "notes": "Same PONS/USDG v3 pool as pons.json, 60s observe so the 5x mark moves in near-real time. Live 1h market is unchanged. Deploy: FPOOLS_CONFIG=script/config/pons-60.json forge script script/DeployFPools.s.sol ..."
+}

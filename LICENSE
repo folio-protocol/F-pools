@@ -1,0 +1,37 @@
+FPools — Source-Available, All Rights Reserved
+
+Copyright (c) 2026 Folio Markets Inc. All rights reserved.
+
+This repository is made publicly visible solely so that it can be reviewed
+and evaluated (for example by competition judges). Viewing is permitted;
+nothing else is, unless granted below or in a separate written agreement.
+
+1. Permitted: you may view and read the source, and clone it locally for the
+   sole purpose of evaluating it for the competition or for non-commercial
+   security review.
+
+2. Not permitted, without prior written permission from the copyright holder:
+   a. copying, forking for further development, modifying, or creating
+      derivative works;
+   b. redistributing or republishing the code, in whole or in part, in
+      source or compiled form;
+   c. deploying the contracts, or any contract derived from them, to any
+      network (mainnet or testnet), or operating any service based on them;
+   d. any commercial use;
+   e. using the code, documents, names or marks to train machine-learning
+      models.
+
+3. Third-party components: files under `v4-template/lib/`, `.cursor/skills/`
+   and `.agents/` and any code identified in THIRD_PARTY_NOTICES.md are NOT
+   covered by this license. They remain under their own licenses.
+
+4. No warranty: THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+   It has not been audited. Do not use it with real funds. The authors are not
+   liable for any claim, damages or loss arising from it.
+
+5. Security reports: please report vulnerabilities privately to the
+   repository owner via GitHub's "Report a vulnerability" feature rather than
+   opening a public issue. Reviewing the code does not authorize testing
+   against any deployed contract.
+
+For licensing inquiries, contact the repository owner through GitHub.

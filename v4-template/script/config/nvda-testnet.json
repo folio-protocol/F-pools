@@ -1,0 +1,28 @@
+{
+    "chainName": "Robinhood Chain Testnet",
+    "chainId": 46630,
+
+    "quoteToken": "0x0751e08E603057B0DD6339e1f976abBdc7968513",
+    "quoteSymbol": "tUSDG",
+
+    "underlyingSymbol": "NVDA",
+    "synthName": "NVDAx5",
+    "synthSymbol": "NVDAx5",
+
+    "oracleKind": "streams",
+    "streamsAdapter": "0x5c3E2d381871DF6FD486Abd0aCa44f91C1d5cF3d",
+
+    "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+
+    "poolFee": 3000,
+    "tickSpacing": 60,
+
+    "swapFeeBps": 30,
+    "protocolFeeBps": 5000,
+    "mintFeeBps": 10,
+    "redeemFeeBps": 10,
+    "protocolTreasury": "0x0000000000000000000000000000000000000000",
+    "maxLeverageWad": "5000000000000000000",
+
+    "notes": "Chainlink Data Streams v11 NVDA (feed 0x000b1d44...). Quote is a testnet-only mintable USDG stand-in."
+}

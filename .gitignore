@@ -1,0 +1,44 @@
+# Private / local-only (notes, keys, non-public docs)
+/local
+notes.txt
+
+# OS / editor / tooling
+.DS_Store
+**/.DS_Store
+.cursor/
+.agents/
+.claude/
+AGENTS.md
+skills-lock.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.local
+*.key
+*.pem
+
+# Build output
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+/v4-template/cache
+/v4-template/out
+/fpools-ui/.ui-shots
+v4-template/relayer/fpools-stream-relay
+
+# Testnet probe/deploy logs (noise); keep mainnet 4663 broadcasts
+v4-template/broadcast/*/46630/
+v4-template/broadcast/*/31337/
+v4-template/broadcast/**/dry-run/
+
+# MIT notice for the upstream template lives in THIRD_PARTY_NOTICES.md
+/v4-template/LICENSE
+/v4-template/.gitmodules
+/v4-template/README.md
+
+# local demo state (generated)
+.demo/
