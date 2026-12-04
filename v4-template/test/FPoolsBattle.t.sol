@@ -154,43 +154,33 @@ contract FPoolsBattleTest is FPoolsHarness {
         assertBook();
     }
 
-    function test_crash_goesDormant_lpExitAndSellsOpen_wakesOnRecovery() public {
+    /// @dev A crash past the 1% trigger re-strikes on the next sync: the mark resets to the
+    /// oracle, buys reopen at once, and LP exit stays open throughout.
+    function test_crash_restrikes_buysAndLpExitOpen() public {
         _thinBook();
-        uint256 start = risk.lastTargetPrice();
-
         _setOracle(10e8); // -95%
-        assertLt(risk.lastTargetPrice(), risk.minPrice(), "below the buy floor");
+        assertEq(synth.epoch(), 1, "re-struck");
+        assertEq(risk.lastTargetPrice(), 10e18, "mark reset to the oracle");
         (,,,, bool paused) = lens.poolHealth(hook);
-        assertTrue(paused, "dormant");
-        assertGt(risk.lastTargetPrice(), 0, "mark is a real price, not 1 wei");
+        assertFalse(paused, "market open");
 
-        // New longs are refused...
-        vm.expectRevert();
-        _buy(attacker, QUOTE_UNIT);
-
-        // ...LP withdrawal is not.
+        _buy(attacker, 100 * QUOTE_UNIT);
         uint256 shares = hook.lpShares(lp);
         vm.prank(lp);
         hook.removeBacking(shares / 2);
         assertBook();
-
-        // The oracle recovers. LPs left while longs stayed, so the same book is thinner and
-        // wakes below the old mark; with no LP exit it wakes exactly at the old mark (next test).
-        _setOracle(200e8);
-        uint256 woke = risk.lastTargetPrice();
-        assertGe(woke, risk.minPrice(), "market awake");
-        assertLt(woke, start, "thinner LP side recovers less");
-        _buy(attacker, 100 * QUOTE_UNIT);
-        assertBook();
     }
 
-    function test_crash_noBookChange_recoversToStartMark() public {
+    /// @dev A holder who rides the crash, the re-strike and the full recovery ends with the
+    /// value they would have had with no re-strike: the book returns to its start mark / k.
+    function test_crash_noBookChange_recoveryValueUnchanged() public {
         _thinBook();
-        uint256 start = risk.lastTargetPrice();
+        uint256 valueAtStart = FullMath.mulDiv(synth.balanceOf(trader), risk.lastTargetPrice(), WAD);
         _setOracle(10e8);
-        assertLt(risk.lastTargetPrice(), risk.minPrice());
+        assertEq(synth.epoch(), 1);
         _setOracle(200e8);
-        assertApproxEqRel(risk.lastTargetPrice(), start, 1e9, "recovered mark");
+        uint256 valueAfter = FullMath.mulDiv(synth.balanceOf(trader), risk.lastTargetPrice(), WAD);
+        assertApproxEqRel(valueAfter, valueAtStart, 1e12, "recovered value");
         _buy(attacker, 100 * QUOTE_UNIT);
         assertBook();
     }

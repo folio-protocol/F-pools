@@ -18,6 +18,7 @@ import {FPoolsHook} from "../../src/FPoolsHook.sol";
 import {FPoolsHookFlags} from "../../src/FPoolsHookFlags.sol";
 import {FPoolsProtocol} from "../../src/FPoolsProtocol.sol";
 import {FPoolsLens} from "../../src/FPoolsLens.sol";
+import {WadMath} from "../../src/WadMath.sol";
 
 /// @notice Local FPools lab: 6-decimal quote (USDG-like), mock Chainlink, controllable actors.
 /// Used by battle tests and the invariant pentest. Not a production deploy path.
@@ -63,6 +64,11 @@ abstract contract FPoolsHarness is BaseTest {
         });
     }
 
+    /// @dev Book leverage cap (WAD). 5x by default; re-strike suites use 500x.
+    function _maxLeverage() internal view virtual returns (uint256) {
+        return 5e18;
+    }
+
     /// @dev Reference volatility for the decay term. 0 (off) keeps exact-wei asserts stable.
     function _sigmaRef() internal view virtual returns (uint256) {
         return 0;
@@ -84,7 +90,7 @@ abstract contract FPoolsHarness is BaseTest {
         oracle = new OracleAdapter(
             IAggregatorV3(address(feed)), MAX_STALENESS, address(pausable), IAggregatorV3(address(0)), 0
         );
-        risk = new RiskManager(5e18, oracle, _sigmaRef());
+        risk = new RiskManager(_maxLeverage(), oracle, _sigmaRef());
         quoteToken = new MockERC20("USDG", "USDG", QUOTE_DECIMALS);
         quoteCurrency = Currency.wrap(address(quoteToken));
         synthCurrency = Currency.wrap(address(synth));
@@ -179,7 +185,12 @@ abstract contract FPoolsHarness is BaseTest {
         assertLe(claim, y, "traderClaim > yPool");
         assertEq(eq + claim, y, "yPool != lpEquity + traderClaim");
         uint256 inventory = synth.balanceOf(address(hook)) + synth.balanceOf(address(poolManager));
-        assertEq(x + inventory, synth.totalSupply(), "xTrader + inventory != totalSupply");
+        if (synth.epoch() == 0) {
+            assertEq(x + inventory, synth.totalSupply(), "xTrader + inventory != totalSupply");
+        } else {
+            uint256 supply = synth.totalSupply();
+            assertApproxEqAbs(x + inventory, supply, _splitTolerance(), "xTrader + inventory !~ totalSupply");
+        }
         assertGe(
             quoteToken.balanceOf(address(hook)),
             hook.backing() + hook.accruedProtocolFees(),
@@ -188,5 +199,21 @@ abstract contract FPoolsHarness is BaseTest {
         (uint256 ax, uint256 ay) = risk.anchoredBook();
         assertEq(ax, x, "anchor X drifted from the tracked book");
         assertEq(ay, y, "anchor Y drifted from the tracked backing");
+    }
+
+    /// @dev How far `X_trader + inventory` may sit from `totalSupply` after splits. X is rescaled
+    /// once per split and balances convert in one step, all in log space: ~1e-18 relative, plus a
+    /// few wei of integer rounding at each split, which every later split then multiplies by its
+    /// factor (a wei rounded during a deep crash is many wei after a run-up; its value is the same).
+    /// After a split, a sell may also clear up to `X_DUST` of leftover `X`.
+    function _splitTolerance() internal view returns (uint256 tol) {
+        uint256 e = synth.epoch();
+        if (e == 0) return 0;
+        int256 now_ = synth.cumLnScale(e);
+        tol = e * (synth.totalSupply() / 1e16) + hook.X_DUST();
+        for (uint256 i = 1; i <= e; ++i) {
+            int256 growth = now_ - synth.cumLnScale(i);
+            tol += growth > 0 ? 16 * uint256(WadMath.expWad(growth)) / 1e18 + 16 : 16;
+        }
     }
 }

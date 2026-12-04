@@ -133,6 +133,17 @@ PONSx5 replay: oracle −36% unsynced on a ~4.23× book gives about 0.0615 of th
 
 Dormancy for a thin book needs roughly a −93% oracle move; a 1 wei mark needs about −99.975% at 5×.
 
+### 9.1 Re-strikes (splits) and the empty-book re-peg
+
+`initialize` also records `strikeMark` (the starting mark) and `strikeRatio = startMark / oracle`. On every `sync()`, `addBacking` and `removeBacking` (never inside a swap: the hook checks `poolManager.isUnlocked()` so synth in flight cannot cross a split), the hook checks two things:
+
+- **Re-strike** (`RiskManager.restrikeDue`): longs are outstanding and the mark has left `[strikeMark / 100, strikeMark × 100]`. The mark moves from `P` to `P' = oracle × strikeRatio`, and `X_trader` and every token balance are multiplied by `k = P / P'`: a reverse split after a wipeout (`k < 1`), a forward split after a run-up (`k > 1`). The claim `X·P`, LP equity, both leverages and each holder's value are unchanged, and the mark's future path is the old path divided by `k`. `strikeMark` and `minPrice` move to the new mark. At 500× a ~1% oracle move trips it; at 5× a crash of roughly −60% or more does.
+- **Re-peg** (`RiskManager.repegDue`): the book has no longs (`X_trader == 0`) and the mark is off `oracle × strikeRatio`. The mark is set there; nothing is scaled and the split count does not move. The first buyer enters at the underlying's price.
+
+`FPoolsToken` stores each balance with the split count (`epoch`) it was last written in and converts it lazily, in one step, from the running sum `cumLnScale` of `ln k`: `balance = exp(ln raw + cumLnScale[now] − cumLnScale[then])`. Products are taken in log space so they keep full relative precision however deep the split (`expWad(ln k)` as a WAD integer would keep only the digits of `k` above 1e-18). `totalSupply` converts the same way plus 1 wei; burns saturate at 0. Splits emit `Restrike(epoch, lnScale)`, not `Transfer`. Integrations that cache balances (other AMMs, vaults, ERC-6909 balances in the PoolManager) are not notified.
+
+`X_trader` is rescaled once per split (rounded up) while balances convert in one step, so they agree to ~1e-18 relative plus a few wei per split. Sells floor `X_trader` at 0 and, after a split, clear a remainder of at most `X_DUST = 1e9` wei (1e-9 tokens), so the last seller always exits and the empty book re-pegs. LP wipeouts are out of scope: a re-strike does not restore LP equity.
+
 ## 10. Backing integrity and fees
 
 - `Y` is **tracked** (`backing`), not read from the balance. A plain ERC-20 transfer cannot be reverted, so a donation is excess. It cannot move the mark or leverage. Owner calls `sweepExcess(to)` for `balance − (backing + accruedProtocolFees)`.
