@@ -234,6 +234,13 @@ function PoolScreen({ pool, disabled }: { pool: PoolConfig; disabled: boolean })
     abi: erc20Abi,
     functionName: "symbol",
   });
+  // Re-strikes (splits) so far. Older synths have no `epoch()`: the row is hidden.
+  const { data: restrikes } = useReadContract({
+    address: pool.synth,
+    abi: [{ type: "function", name: "epoch", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }] as const,
+    functionName: "epoch",
+    query: { retry: false },
+  });
 
   const { data: quoteBalance, refetch: refetchQuoteBal } = useReadContract({
     address: addresses.quote,
@@ -423,6 +430,14 @@ function PoolScreen({ pool, disabled }: { pool: PoolConfig; disabled: boolean })
                 <dd>{formatCapacity(health[4])}</dd>
                 <dt>New longs</dt>
                 <dd>{health[5] ? "Paused" : "Open"}</dd>
+                {restrikes !== undefined && (
+                  <>
+                    <dt title="When the mark falls below 1/100 or rises above 100x its strike, it resets to the oracle price and every balance is scaled by the same factor (fewer tokens after a crash, more after a run-up). Value is unchanged.">
+                      Re-strikes
+                    </dt>
+                    <dd>{restrikes.toString()}</dd>
+                  </>
+                )}
               </dl>
             )}
             <SyncButton

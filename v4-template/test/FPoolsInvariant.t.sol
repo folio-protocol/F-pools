@@ -32,9 +32,29 @@ contract FPoolsInvariantTest is FPoolsHarness {
         assertEq(risk.lpEquity(y, x) + risk.traderClaim(x), y, "Y != equity + claim");
     }
 
+    /// @dev Shrunk fuzz sequence: a deep reverse split (k ~ 3e-14) then a forward split (k ~ 7e11).
+    /// Scaling by `expWad(ln k)` as a WAD integer kept only k's five digits above 1e-18 and broke
+    /// this by 8e-8 relative; the scaling is now taken in log space.
+    function test_regression_deepCrashThenRunupKeepsBookInStep() public {
+        handler.buy(170, 8726);
+        handler.moveOracle(9844);
+        handler.addBacking(
+            13436073481302841335866880522907724790749987337675209607486459606345205732551,
+            79002283619783521983550832952294143911073961529521
+        );
+        handler.moveOracle(2);
+        handler.moveOracle(15792806971351906026801775);
+        assertEq(synth.epoch(), 2, "expected a reverse then a forward split");
+        invariant_xTraderExcludesInventory();
+        // The one holder's balance matches X (rounding of a few wei at each split, magnified by the
+        // later forward split, is all that separates them).
+        assertApproxEqAbs(synth.balanceOf(lp2), hook.xTrader(), _splitTolerance(), "holder != X");
+        assertBook();
+    }
+
     function invariant_xTraderExcludesInventory() public view {
         uint256 inventory = synth.balanceOf(address(hook)) + synth.balanceOf(address(poolManager));
-        assertEq(hook.xTrader() + inventory, synth.totalSupply(), "inventory counted as claim");
+        assertApproxEqAbs(hook.xTrader() + inventory, synth.totalSupply(), _splitTolerance(), "inventory counted as claim");
     }
 
     function invariant_leverageMatchesCurve() public view {

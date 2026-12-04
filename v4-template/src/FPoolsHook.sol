@@ -14,6 +14,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
 
 import {FPoolsToken} from "./FPoolsToken.sol";
 import {IOracle} from "./IOracle.sol";
@@ -54,11 +55,15 @@ interface IERC20Decimals {
 contract FPoolsHook is BaseHook, Ownable, TransientReentrancyGuard {
     using PoolIdLibrary for PoolKey;
     using SafeERC20 for IERC20;
+    using TransientStateLibrary for IPoolManager;
 
     uint256 public constant WAD = 1e18;
     uint256 public constant BPS = 10_000;
     /// @notice Cap on swap / mint / redeem fee rates: 10%.
     uint256 public constant MAX_FEE_BPS = 1_000;
+    /// @notice After a re-strike, a sell that leaves `X_trader` at or below this (1e-9 tokens)
+    /// clears it: that is split rounding, not a position, and clearing it lets the book re-peg.
+    uint256 public constant X_DUST = 1e9;
 
     error UnconfiguredPool();
     error ZeroAmount();
@@ -360,7 +365,12 @@ contract FPoolsHook is BaseHook, Ownable, TransientReentrancyGuard {
         }
         if (amountOut == 0 || amountIn == 0) revert ZeroAmount();
         backing -= amountOut + _accrueSwapFee(feeQuote);
-        _reanchor(ctx.pOracle, xTrader() - amountIn);
+        // After a re-strike, `X` and the lazily converted balances agree only to rounding: floor
+        // at 0, and clear what is left once it is dust, so the last seller empties the book.
+        uint256 x = xTrader();
+        uint256 left = amountIn >= x ? 0 : x - amountIn;
+        if (left <= X_DUST && synth.epoch() != 0) left = 0;
+        _reanchor(ctx.pOracle, left);
 
         poolManager.take(inputCurrency, address(this), amountIn);
         synth.burn(address(this), amountIn);
@@ -394,6 +404,7 @@ contract FPoolsHook is BaseHook, Ownable, TransientReentrancyGuard {
         backing += quoteIn - fee;
         _creditShares(msg.sender, shares);
         _reanchor(ctx.pOracle, xTrader());
+        _maybeRestrike();
 
         uint256 balBefore = quote.balanceOf(address(this));
         quote.safeTransferFrom(msg.sender, address(this), quoteIn);
@@ -426,6 +437,7 @@ contract FPoolsHook is BaseHook, Ownable, TransientReentrancyGuard {
             backing -= quoteOut;
         }
         _reanchor(ctx.pOracle, xTrader());
+        _maybeRestrike();
         quote.safeTransfer(msg.sender, quoteOut);
         emit BackingRemoved(msg.sender, shares, quoteOut);
     }
@@ -473,11 +485,29 @@ contract FPoolsHook is BaseHook, Ownable, TransientReentrancyGuard {
 
     // ─── oracle anchor ──────────────────────────────────────────────
 
-    /// @notice Optional refresh. The mark is a function of the live oracle and is correct
-    /// without this call; `sync` only rewrites the anchor at the current oracle price.
-    function sync() external {
+    /// @notice Refresh. The mark is a function of the live oracle and is correct without this
+    /// call; `sync` rewrites the anchor at the current oracle price, and re-strikes the market
+    /// if the mark has collapsed (see `_maybeRestrike`). Permissionless; the relayer calls it.
+    function sync() external nonReentrant {
         MarkCtx memory ctx = _markCtx();
         _reanchor(ctx.pOracle, xTrader());
+        _maybeRestrike();
+    }
+
+    /// @dev Re-strike (split) once the mark leaves [1/100, 100] x its strike: the mark resets to the
+    /// underlying's price and every synth balance is scaled by the same factor, so no holder's
+    /// value changes. An empty book (`X_trader == 0`, no claims) is re-pegged to the oracle.
+    /// Never while the PoolManager is unlocked: synth in flight there (a pending settle or take)
+    /// is counted in old units, and scaling it mid-transaction could let a caller move tokens
+    /// across the split at the wrong price. Swaps always run unlocked, so they never re-strike;
+    /// the next `sync` or backing change does.
+    function _maybeRestrike() internal {
+        if (poolManager.isUnlocked()) return;
+        if (risk.restrikeDue()) {
+            synth.restrike(risk.restrike());
+        } else if (risk.repegDue()) {
+            risk.repeg();
+        }
     }
 
     /// @dev Read the oracle once and derive the mark. Reverts if the oracle does.

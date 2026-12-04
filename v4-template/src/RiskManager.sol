@@ -45,6 +45,13 @@ contract RiskManager is Ownable {
     /// @notice Buys are refused while the mark is below `startMark / MIN_PRICE_DIVISOR`.
     uint256 public constant MIN_PRICE_DIVISOR = 1e6;
 
+    /// @notice A re-strike fires once the mark leaves `[strikeMark / RESTRIKE_DIVISOR,
+    /// strikeMark * RESTRIKE_DIVISOR]`: below, a reverse split (longs down 99%); above, a forward
+    /// split (the mark ran 100x, e.g. an empty or thin book on a rally). See `restrike`.
+    uint256 public constant RESTRIKE_DIVISOR = 100;
+    /// @dev `ln(type(uint128).max / 1e18)`, floored: a scaled `X` above this does not fit `Anchor.x`.
+    int256 internal constant LN_X_MAX = 47276307437780177292;
+
     /// @notice Upper bound on `sigmaRef` (500% annual), a sanity check against a unit mistake.
     uint256 public constant MAX_SIGMA = 5e18;
 
@@ -58,6 +65,7 @@ contract RiskManager is Ownable {
     error AlreadyInitialized();
     error InvalidPrice();
     error BelowMinPrice();
+    error RestrikeNotDue();
 
     /// @dev Packed into three slots. Logs are real-number logs scaled by 1e18:
     /// `lnOracle = ln(S / 1)` for a WAD-scaled USD price, `lnMark = ln(P)` likewise.
@@ -81,8 +89,18 @@ contract RiskManager is Ownable {
     /// @notice Mark floor for new buys. Derived at `initialize` from the starting mark.
     uint256 public minPrice;
     bool public initialized;
+    /// @notice Mark at the last strike (the launch, or the last re-strike).
+    uint256 public strikeMark;
+    /// @notice Launch ratio `synthPrice / oraclePrice` (WAD). A re-strike sets the mark to
+    /// `oracle * strikeRatio`, so the synth is quoted on the same scale it launched at.
+    uint256 public strikeRatio;
 
     event Marked(uint256 pOracle, uint256 pTarget, uint256 leverage);
+    /// @notice Re-strike: the mark went from `oldMark` to `newMark`, and trader balances (and
+    /// `X_trader`) were multiplied by `scaleWad / 1e18`. Value and leverage are unchanged.
+    event Restruck(uint256 pOracle, uint256 oldMark, uint256 newMark, int256 lnScale);
+    /// @notice Empty-book re-peg: with no synth outstanding the mark is reset to the oracle.
+    event Repegged(uint256 pOracle, uint256 oldMark, uint256 newMark);
 
     constructor(uint256 maxLeverage_, IOracle oracle_, uint256 sigmaRef_) Ownable(msg.sender) {
         if (maxLeverage_ == 0 || address(oracle_) == address(0)) revert InvalidPrice();
@@ -105,8 +123,9 @@ contract RiskManager is Ownable {
             x: 0,
             y: 0
         });
-        uint256 floor_ = synthPrice / MIN_PRICE_DIVISOR;
-        minPrice = floor_ == 0 ? 1 : floor_;
+        _setStrike(synthPrice);
+        strikeRatio = FullMath.mulDiv(synthPrice, WAD, oraclePrice);
+        if (strikeRatio == 0) revert InvalidPrice();
         initialized = true;
         emit Marked(oraclePrice, synthPrice, 0);
     }
@@ -179,6 +198,92 @@ contract RiskManager is Ownable {
             y: yUsdg.toUint128()
         });
         emit Marked(pOracle, mark, leverageAt(yUsdg, traderClaimAt(mark, xTrader)));
+    }
+
+    // ─── re-strike ──────────────────────────────────────────────────
+
+    /// @notice True when the anchored mark has left `[strike / D, strike * D]` (D =
+    /// `RESTRIKE_DIVISOR`) with longs outstanding. The owner then calls `restrike`.
+    function restrikeDue() public view returns (bool) {
+        if (!initialized) return false;
+        Anchor memory a = anchor;
+        if (a.x == 0) return false;
+        uint256 m = a.mark;
+        uint256 strike = strikeMark;
+        if (m * RESTRIKE_DIVISOR >= strike && m <= strike * RESTRIKE_DIVISOR) return false;
+        (int256 lnK, uint256 x) = _strikeScale(a);
+        return lnK != 0 && x <= type(uint128).max;
+    }
+
+    /// @notice Split at the anchored oracle price. The mark moves from `P` to `P' = S * strikeRatio`
+    /// and `X_trader` is multiplied by `k = P / P'` (below 1 after a wipeout, above 1 after a
+    /// run-up), so the claim `X * P`, LP equity and both leverages are unchanged, and the mark's
+    /// future path is exactly the old path divided by `k`. Call right after `reanchor` (the
+    /// anchor is then at the live oracle). The owner (the hook) applies the same `k` to every
+    /// token balance.
+    /// @return lnK `ln k` (WAD); never 0.
+    function restrike() external onlyOwner returns (int256 lnK) {
+        if (!restrikeDue()) revert RestrikeNotDue();
+        Anchor memory a = anchor;
+        uint256 target = _strikeTarget(a);
+        uint256 x;
+        (lnK, x) = _strikeScale(a);
+        _writeStrike(a, target, x);
+        emit Restruck(a.oracle, a.mark, target, lnK);
+        emit Marked(a.oracle, target, leverageAt(a.y, traderClaimAt(target, x)));
+    }
+
+    /// @notice True when the book has no longs (`X == 0`, so no claims) and the mark is off the
+    /// oracle. An empty book's mark moves `L_max` times the oracle with nothing anchoring it; the
+    /// owner re-pegs it so the first buyer enters at the underlying's price.
+    function repegDue() public view returns (bool) {
+        if (!initialized) return false;
+        Anchor memory a = anchor;
+        return a.x == 0 && a.mark != _strikeTarget(a);
+    }
+
+    function repeg() external onlyOwner {
+        if (!repegDue()) revert RestrikeNotDue();
+        Anchor memory a = anchor;
+        uint256 target = _strikeTarget(a);
+        _writeStrike(a, target, 0);
+        emit Repegged(a.oracle, a.mark, target);
+        emit Marked(a.oracle, target, leverageAt(a.y, 0));
+    }
+
+    function _writeStrike(Anchor memory a, uint256 target, uint256 x) internal {
+        anchor = Anchor({
+            oracle: a.oracle,
+            lnOracle: a.lnOracle,
+            timestamp: uint32(block.timestamp),
+            lnMark: WadMath.lnWad(target.toInt256()).toInt128(),
+            mark: target.toUint128(),
+            x: uint128(x),
+            y: a.y
+        });
+        _setStrike(target);
+    }
+
+    function _strikeTarget(Anchor memory a) internal view returns (uint256 target) {
+        target = FullMath.mulDiv(a.oracle, strikeRatio, WAD);
+        if (target == 0) target = 1;
+    }
+
+    /// @dev `ln k = ln P - ln P'` from the exact log mark (the stored mark is rounded to wei),
+    /// and the scaled `X`, rounded up. `X * k` is taken in log space, `exp(ln X + ln k)`, so it
+    /// keeps full relative precision at any depth (`expWad(ln k)` alone keeps only the digits of
+    /// `k` above 1e-18). A result past `uint128` returns `type(uint128).max + 1`: not due.
+    function _strikeScale(Anchor memory a) internal view returns (int256 lnK, uint256 x) {
+        lnK = int256(a.lnMark) - WadMath.lnWad(_strikeTarget(a).toInt256());
+        int256 lnX = WadMath.lnWad(uint256(a.x).toInt256()) + lnK;
+        if (lnX > LN_X_MAX) return (lnK, uint256(type(uint128).max) + 1);
+        x = uint256(WadMath.expWad(lnX)) + 1;
+    }
+
+    function _setStrike(uint256 mark) internal {
+        strikeMark = mark;
+        uint256 floor_ = mark / MIN_PRICE_DIVISOR;
+        minPrice = floor_ == 0 ? 1 : floor_;
     }
 
     /// @dev Mark at `pOracle` from anchor `a`, never above `Y0 / X0` so the claim cannot exceed
