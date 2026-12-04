@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useReadContracts } from "wagmi";
 import { fPoolsLensAbi } from "./abis";
 import { addresses, formatLeverage, formatWadUsd } from "./config";
-import { lensHealth } from "./lens";
+import { lensHealth, shortLeverage } from "./lens";
 import type { Health } from "./lensTypes";
 import { tokenTint, type PoolConfig } from "./pools";
 import { TokenMark } from "./TokenMark";
@@ -55,7 +55,7 @@ function PoolCard({
         <div className="pool-card-top">
           <div>
             <h2>{pool.name}</h2>
-            <div className="sub">{pool.underlying} · 5× USDG</div>
+            <div className="sub">{pool.underlying} · {pool.maxLeverage ?? 5}× USDG</div>
           </div>
         </div>
         {loading && !health && <p className="muted">Loading mark…</p>}
@@ -63,8 +63,13 @@ function PoolCard({
           <dl className="stat-grid">
             <dt>{pool.symbol} mark</dt>
             <dd>${formatWadUsd(health[0], 4)}</dd>
-            <dt>Leverage</dt>
-            <dd>{formatLeverage(health[1])}</dd>
+            <dt>Long / short lev</dt>
+            <dd>
+              {formatLeverage(health[1])} / {(() => {
+                const s = shortLeverage(health);
+                return s === undefined ? "—" : formatLeverage(s);
+              })()}
+            </dd>
             <dt>Backing</dt>
             <dd>${formatWadUsd(health[2])}</dd>
             <dt>Open interest</dt>

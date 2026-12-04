@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# usage: battle_ladder.sh <hook> <amt1_tUSDG> <amt2> ...   (trader wallet; needs relayer/.env sourced)
-H=$1; shift; TR=0x733d64CC2FfbE5DED0cCF93EF0e468052Fe4AE9c
+# usage: battle_ladder.sh <hook> <amt1_tUSDG> <amt2> ...
+# Needs RPC_URL and TRADER_PRIVATE_KEY in the environment (see script/testnet/README.md).
+: "${RPC_URL:?set RPC_URL}"; : "${TRADER_PRIVATE_KEY:?set TRADER_PRIVATE_KEY}"
+H=$1; shift; TR=$(cast wallet address --private-key "$TRADER_PRIVATE_KEY")
 for A in "$@"; do
   echo "--- buy $A tUSDG"
   forge script script/testnet/TradeProbe.s.sol --tc TradeProbe --sig "buy(address,uint256)" $H $((A*1000000)) \

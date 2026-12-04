@@ -29,7 +29,7 @@ const MAX_POINTS = 400;
 const SEC_PER_BLOCK = 0.1;
 
 const MARKED = parseAbiItem(
-  "event Marked(uint256 pOracle, uint256 pTarget, uint256 leverage, bool shortWiped)",
+  "event Marked(uint256 pOracle, uint256 pTarget, uint256 leverage)",
 );
 
 export const CHART_RANGES: ChartRange[] = ["1H", "1D", "7D", "All"];
@@ -237,14 +237,50 @@ async function getLogsOnce<T>(
   }
 }
 
-async function fetchMarked(
+/** Mark series and the oracle print each mark was taken from (both from `Marked`). */
+export type MarkedSeries = { mark: ChartPoint[]; oracle: ChartPoint[] };
+
+/**
+ * Block -> unix time. Reads the real timestamps of the first and last log blocks and
+ * interpolates between them, so block cadence (0.1 s on Robinhood, one tx per block on Anvil)
+ * does not have to be guessed. Falls back to the fixed estimate if either read fails.
+ */
+async function blockClock(
+  client: PublicClient,
+  window: BlockWindow,
+  blocks: bigint[],
+): Promise<(b: bigint) => number> {
+  const fallback = (b: bigint) => blockTime(window, b);
+  if (blocks.length === 0) return fallback;
+  let lo = blocks[0]!;
+  let hi = blocks[0]!;
+  for (const b of blocks) {
+    if (b < lo) lo = b;
+    if (b > hi) hi = b;
+  }
+  try {
+    const [a, z] = await Promise.all([
+      client.getBlock({ blockNumber: lo }),
+      client.getBlock({ blockNumber: hi }),
+    ]);
+    const t0 = Number(a.timestamp);
+    const t1 = Number(z.timestamp);
+    if (hi === lo) return () => t0;
+    const per = (t1 - t0) / Number(hi - lo);
+    return (b: bigint) => t0 + Number(b - lo) * per;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function fetchMarked(
   client: PublicClient,
   riskAddr: Address,
   window: BlockWindow,
   range: ChartRange,
-): Promise<ChartPoint[]> {
+): Promise<MarkedSeries> {
   type MarkedLog = {
-    args: { pTarget?: bigint };
+    args: { pOracle?: bigint; pTarget?: bigint };
     blockNumber: bigint;
   };
 
@@ -262,16 +298,18 @@ async function fetchMarked(
   const from = window.fromBlock > floor ? window.fromBlock : floor;
   const logs = await getLogsOnce(pull, from, window.toBlock);
 
-  const points: ChartPoint[] = [];
+  const clock = await blockClock(client, window, logs.map((l) => l.blockNumber));
+  const mark: ChartPoint[] = [];
+  const oracle: ChartPoint[] = [];
   for (const log of logs) {
-    const p = log.args.pTarget;
-    if (p === undefined) continue;
-    points.push({
-      time: blockTime(window, log.blockNumber),
-      value: wadToFloat(p),
-    });
+    const time = clock(log.blockNumber);
+    if (log.args.pTarget !== undefined) mark.push({ time, value: wadToFloat(log.args.pTarget) });
+    if (log.args.pOracle !== undefined) oracle.push({ time, value: wadToFloat(log.args.pOracle) });
   }
-  return downsample(uniqueTimes(points));
+  return {
+    mark: downsample(uniqueTimes(mark)),
+    oracle: downsample(uniqueTimes(oracle)),
+  };
 }
 
 function prevRound(roundId: bigint): bigint | null {
@@ -500,15 +538,28 @@ export async function fetchPoolChart(
     fetchMarked(client, riskAddr, window, range),
     fetchOverlay(client, pool, window, range),
   ]);
-  const mark = markR.status === "fulfilled" ? markR.value : [];
-  if (overlayR.status === "fulfilled") {
-    return {
-      mark,
-      overlay: overlayR.value.points,
-      overlayLabel: overlayR.value.label,
-    };
+  const marked = markR.status === "fulfilled" ? markR.value : { mark: [], oracle: [] };
+  const ext = overlayR.status === "fulfilled" ? overlayR.value : undefined;
+  return withOracleFallback(pool, marked, ext);
+}
+
+/**
+ * Overlay line: the pool's own source (Chainlink feed, v3 spot) when it has points, else the
+ * oracle prints recorded in `Marked` (Data Streams pools have no on-chain history feed).
+ */
+function withOracleFallback(
+  pool: PoolConfig,
+  marked: MarkedSeries,
+  ext: { points: ChartPoint[]; label: string } | undefined,
+): PoolChartData {
+  if (ext && ext.points.length > 0) {
+    return { mark: marked.mark, overlay: ext.points, overlayLabel: ext.label };
   }
-  return { mark, overlay: [], overlayLabel: overlayCaption(pool) };
+  return {
+    mark: marked.mark,
+    overlay: marked.oracle,
+    overlayLabel: marked.oracle.length > 0 ? `${pool.underlying} oracle` : overlayCaption(pool),
+  };
 }
 
 export function usePoolChart(
@@ -544,7 +595,7 @@ export function usePoolChart(
 
   const markQ = useQuery({
     queryKey: [
-      "chart-mark",
+      "chart-mark-v2",
       pool.id,
       range,
       riskAddr,
@@ -565,11 +616,7 @@ export function usePoolChart(
   const overlay = overlayQ.data;
   const data: PoolChartData | undefined =
     markQ.data !== undefined || overlay !== undefined
-      ? {
-          mark: markQ.data ?? [],
-          overlay: overlay?.points ?? [],
-          overlayLabel: overlay?.label ?? overlayCaption(pool),
-        }
+      ? withOracleFallback(pool, markQ.data ?? { mark: [], oracle: [] }, overlay)
       : undefined;
 
   return {

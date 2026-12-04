@@ -38,6 +38,12 @@ const adapterABI = `[
  {"type":"function","name":"lastMidWad","stateMutability":"view","inputs":[],"outputs":[{"type":"uint256"}]}
 ]`
 
+// FPoolsHook: sync() re-marks the pool from the oracle; oracle() maps a hook to its adapter.
+const hookABI = `[
+ {"type":"function","name":"sync","stateMutability":"nonpayable","inputs":[],"outputs":[]},
+ {"type":"function","name":"oracle","stateMutability":"view","inputs":[],"outputs":[{"type":"address"}]}
+]`
+
 const miscABI = `[
  {"type":"function","name":"s_feeManager","stateMutability":"view","inputs":[],"outputs":[{"type":"address"}]},
  {"type":"function","name":"i_linkAddress","stateMutability":"view","inputs":[],"outputs":[{"type":"address"}]},
@@ -49,8 +55,9 @@ type market struct {
 	adapter common.Address
 	feedID  feed.ID
 	// Per-adapter push policy (a high-leverage pool needs a much tighter trigger).
-	minMoveMilliBps int64         // push when |mid - lastPushedMid| >= this (1 bps = 1000)
-	heartbeat       time.Duration // push at least this often while the market is tradable
+	minMoveMilliBps int64            // push when |mid - lastPushedMid| >= this (1 bps = 1000)
+	heartbeat       time.Duration    // push at least this often while the market is tradable
+	hooks           []common.Address // FPools hooks reading this adapter: sync()ed after each push
 	// state
 	lastPushedObs    uint32
 	lastPushedAt     time.Time
@@ -68,6 +75,9 @@ type config struct {
 	minMoveBps                                float64       // default deviation trigger, in bps
 	approveLink                               bool
 	gasLimit                                  uint64
+	syncHooks                                 []common.Address
+	syncGasLimit                              uint64
+	hookABI                                   abi.ABI
 }
 
 func main() {
@@ -106,6 +116,21 @@ func loadConfig() (*config, error) {
 	gl, _ := strconv.ParseUint(get("UPDATE_GAS_LIMIT", "400000"), 10, 64)
 	c.gasLimit = gl
 	c.approveLink = get("APPROVE_LINK", "true") == "true"
+	sgl, _ := strconv.ParseUint(get("SYNC_GAS_LIMIT", "600000"), 10, 64)
+	c.syncGasLimit = sgl
+
+	// SYNC_HOOKS=0xHook,...: after each oracle push, call sync() on every hook whose oracle() is
+	// that adapter, so pool marks follow the stream without waiting for a trade.
+	for _, h := range strings.Split(os.Getenv("SYNC_HOOKS"), ",") {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
+		}
+		if !common.IsHexAddress(h) {
+			return nil, fmt.Errorf("bad SYNC_HOOKS entry %q", h)
+		}
+		c.syncHooks = append(c.syncHooks, common.HexToAddress(h))
+	}
 
 	// ADAPTERS=0xAdapter:0xFeedId[:moveBps[:heartbeatSecs]],...
 	// moveBps / heartbeatSecs override MIN_MOVE_BPS / MIN_UPDATE_INTERVAL_SECS for that adapter.
@@ -172,6 +197,11 @@ func run(ctx context.Context, cfg *config) error {
 
 	aABI, _ := abi.JSON(strings.NewReader(adapterABI))
 	mABI, _ := abi.JSON(strings.NewReader(miscABI))
+	hABI, _ := abi.JSON(strings.NewReader(hookABI))
+	cfg.hookABI = hABI
+	if err := attachHooks(ctx, eth, hABI, cfg); err != nil {
+		return err
+	}
 
 	byFeed := map[feed.ID][]*market{}
 	ids := []feed.ID{}
@@ -294,6 +324,13 @@ func handle(ctx context.Context, cfg *config, eth *ethclient.Client, auth *bind.
 	m.lastPushedMid, m.lastPushedStatus = d.Mid, d.MarketStatus
 	m.mu.Unlock()
 	why := trigger(statusChanged, moved, due)
+	// Same sender, so the node orders these after the update (nonce n+1, n+2, ...). Skip when the
+	// market is closed: sync() would revert on price().
+	if d.MarketStatus >= 1 && d.MarketStatus <= 4 {
+		for _, h := range m.hooks {
+			syncHook(ctx, cfg, eth, auth, h)
+		}
+	}
 	go func() {
 		defer cancel()
 		rc, err := bind.WaitMined(txCtx, eth, tx)
@@ -309,6 +346,49 @@ func handle(ctx context.Context, cfg *config, eth *ethclient.Client, auth *bind.
 		log.Printf("updated %s obs=%d mid=%s status=%d lag=%ds trigger=%s tx=%s gas=%d", m.adapter,
 			d.ObservationsTimestamp, d.Mid, d.MarketStatus, lag, why, tx.Hash(), rc.GasUsed)
 	}()
+}
+
+// syncHook sends hook.sync() with a fixed gas limit (an estimate would run before the update lands).
+func syncHook(ctx context.Context, cfg *config, eth *ethclient.Client, auth *bind.TransactOpts, hook common.Address) {
+	txCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	opts := *auth
+	opts.Context = txCtx
+	opts.GasLimit = cfg.syncGasLimit
+	tx, err := bind.NewBoundContract(hook, cfg.hookABI, eth, eth, eth).Transact(&opts, "sync")
+	if err != nil {
+		cancel()
+		log.Printf("sync %s: %v", hook, err)
+		return
+	}
+	go func() {
+		defer cancel()
+		rc, err := bind.WaitMined(txCtx, eth, tx)
+		if err != nil || rc.Status != 1 {
+			log.Printf("sync %s tx %s failed (err=%v)", hook, tx.Hash(), err)
+		}
+	}()
+}
+
+// attachHooks reads each SYNC_HOOKS hook's oracle() and attaches it to the market for that adapter.
+func attachHooks(ctx context.Context, eth *ethclient.Client, hABI abi.ABI, cfg *config) error {
+	for _, h := range cfg.syncHooks {
+		var out []interface{}
+		if err := bind.NewBoundContract(h, hABI, eth, eth, eth).Call(&bind.CallOpts{Context: ctx}, &out, "oracle"); err != nil {
+			return fmt.Errorf("SYNC_HOOKS %s: read oracle(): %w", h, err)
+		}
+		oracle := out[0].(common.Address)
+		found := false
+		for _, m := range cfg.markets {
+			if m.adapter == oracle {
+				m.hooks, found = append(m.hooks, h), true
+			}
+		}
+		if !found {
+			return fmt.Errorf("SYNC_HOOKS %s reads oracle %s, which is not in ADAPTERS", h, oracle)
+		}
+		log.Printf("will sync hook %s after each push to %s", h, oracle)
+	}
+	return nil
 }
 
 func trigger(status, moved, due bool) string {

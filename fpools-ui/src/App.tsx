@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useAccount,
   useConnect,
   useDisconnect,
+  usePublicClient,
   useReadContract,
   useSwitchChain,
   useWaitForTransactionReceipt,
@@ -39,7 +40,7 @@ import {
   defaultChartRange,
   type ChartRange,
 } from "./chartData";
-import { lensHealth } from "./lens";
+import { lensHealth, shortLeverage } from "./lens";
 import type { Health } from "./lensTypes";
 import { CreatePage } from "./Create";
 import { useFactoryPools } from "./factoryPools";
@@ -104,14 +105,14 @@ export function App() {
 
   useEffect(() => {
     if (route.page === "pool" && pool) {
-      document.title = `${pool.symbol} · folio`;
+      document.title = `${pool.symbol} · Folio`;
       return;
     }
     if (route.page === "create") {
-      document.title = "Open a pool · folio";
+      document.title = "Open a pool · Folio";
       return;
     }
-    document.title = "Explore · folio";
+    document.title = "Explore · Folio";
   }, [pool, route.page]);
 
   return (
@@ -124,9 +125,8 @@ export function App() {
 
       <header className="nav">
         <div className="nav-inner">
-          <a className="brand" href="#/">
-            <span className="brand-mark">f</span>
-            folio
+          <a className="brand" href="#/" aria-label="Folio">
+            <img className="brand-wordmark" src="/logos/folio-wordmark.svg" alt="Folio" />
           </a>
           <nav className="nav-links" aria-label="Primary">
             <a className={route.page === "home" ? "is-active" : ""} href="#/">
@@ -294,7 +294,7 @@ function PoolScreen({ pool, disabled }: { pool: PoolConfig; disabled: boolean })
           size="lg"
         />
         <div className="market-hero-copy">
-          <p className="eyebrow">5× USDG · Robinhood Chain</p>
+          <p className="eyebrow">{pool.maxLeverage ?? 5}× USDG · Robinhood Chain</p>
           <h1>{pool.name}</h1>
           <p className="explore-copy">
             {pool.underlying} perpetual long, settled in USDG. Trade the token,
@@ -411,8 +411,10 @@ function PoolScreen({ pool, disabled }: { pool: PoolConfig; disabled: boolean })
                 </dd>
                 <dt>{pool.symbol} mark</dt>
                 <dd>${formatWadUsd(health[0], 4)}</dd>
-                <dt>Active leverage</dt>
+                <dt>Long leverage</dt>
                 <dd>{formatLeverage(health[1])}</dd>
+                <dt>Short (LP) leverage</dt>
+                <dd>{fmtShortLev(health)}</dd>
                 <dt>LP equity</dt>
                 <dd>${formatWadUsd(health[2])}</dd>
                 <dt>Trader claim</dt>
@@ -527,8 +529,10 @@ function PriceBoard({
           <dd>${formatWadUsd(health[2])}</dd>
           <dt>Trader claim</dt>
           <dd>${formatWadUsd(health[3])}</dd>
-          <dt>Active leverage</dt>
+          <dt>Long leverage</dt>
           <dd>{formatLeverage(health[1])}</dd>
+          <dt>Short (LP) leverage</dt>
+          <dd>{fmtShortLev(health)}</dd>
           <dt>Capacity</dt>
           <dd>{formatCapacity(health[4])}</dd>
           <dt>New longs</dt>
@@ -591,6 +595,9 @@ function TradePanel(props: {
   const { address } = useAccount();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("");
+  // Max slippage in bps. The mark moves ~L x the oracle move, so a 500x pool can drift several
+  // percent between quote and inclusion; 1% only suits low-leverage pools.
+  const [slipBps, setSlipBps] = useState(() => ((props.pool.maxLeverage ?? 5) > 20 ? 1000 : 100));
   const useV4SwapRouter =
     isAddress(addresses.v4SwapRouter) && addresses.v4SwapRouter !== zeroAddress;
   const routerOk =
@@ -686,17 +693,31 @@ function TradePanel(props: {
     },
   });
 
-  const { writeContract, data: hash, isPending, error } = useWriteContract();
-  const { isSuccess } = useWaitForTransactionReceipt({ hash });
+  const { writeContract, data: hash, isPending: isSigning, error: sendError } = usePaddedWrite();
+  const {
+    isSuccess,
+    isLoading: isConfirming,
+    error: receiptError,
+  } = useWaitForTransactionReceipt({ hash, query: { retry: false } });
+  // A mined-but-reverted tx shows up as a receipt error, not a send error.
+  const error = sendError ?? receiptError;
+  // Busy from wallet prompt until the receipt lands, so the button never falls back to
+  // "Approve" while an approval is already on its way.
+  const isPending = isSigning || isConfirming;
 
+  // Re-scan allowances and balances once per confirmed tx (not on every re-render).
+  const handledHash = useRef<string | undefined>(undefined);
+  const { onDone } = props;
   useEffect(() => {
-    if (isSuccess) {
-      props.onDone();
-      void refetchRouterAllowance();
-      void refetchErc20Permit2();
-      void refetchPermit2();
-    }
-  }, [isSuccess, props, refetchErc20Permit2, refetchPermit2, refetchRouterAllowance]);
+    if (!isSuccess || !hash || handledHash.current === hash) return;
+    handledHash.current = hash;
+    onDone();
+    void refetchRouterAllowance();
+    void refetchErc20Permit2();
+    void refetchPermit2();
+  }, [isSuccess, hash, onDone, refetchErc20Permit2, refetchPermit2, refetchRouterAllowance]);
+
+  const busyLabel = isSigning ? "Confirm in wallet…" : "Confirming…";
 
   const permit2ExpirationOk =
     permit2Allowance !== undefined &&
@@ -722,13 +743,14 @@ function TradePanel(props: {
       permit2Allowance[0] < amountParsed ||
       !permit2ExpirationOk);
 
+  const keep = BigInt(10_000 - slipBps);
   const minOut =
     side === "buy"
       ? previewBuy
-        ? (previewBuy * 99n) / 100n
+        ? (previewBuy * keep) / 10_000n
         : 0n
       : previewSell
-        ? (previewSell * 99n) / 100n
+        ? (previewSell * keep) / 10_000n
         : 0n;
 
   const insufficientQuote =
@@ -860,20 +882,20 @@ function TradePanel(props: {
   } else if (amountParsed === 0n) {
     ctaLabel = "Enter an amount";
   } else if (needsRouterApprove) {
-    ctaLabel = isPending ? "Approving…" : "Approve USDG";
+    ctaLabel = isPending ? busyLabel : "Approve USDG";
     ctaDisabled = isPending;
     ctaAction = approveRouter;
   } else if (needsErc20Permit2) {
-    ctaLabel = isPending ? "Approving…" : "Approve token";
+    ctaLabel = isPending ? busyLabel : `Approve ${paySymbol} (1/2)`;
     ctaDisabled = isPending;
     ctaAction = approveErc20ToPermit2;
   } else if (needsPermit2Router) {
-    ctaLabel = isPending ? "Approving…" : "Allow router";
+    ctaLabel = isPending ? busyLabel : `Allow router for ${paySymbol} (2/2)`;
     ctaDisabled = isPending;
     ctaAction = approvePermit2ForRouter;
   } else {
     ctaLabel = isPending
-      ? "Submitting…"
+      ? busyLabel
       : side === "buy"
         ? `Buy ${props.synthLabel}`
         : `Sell ${props.synthLabel}`;
@@ -983,9 +1005,23 @@ function TradePanel(props: {
         </>
       )}
 
+      <div className="muted swap-rate slippage">
+        Max slippage{" "}
+        {[50, 100, 300, 1000, 2500].map((b) => (
+          <button
+            key={b}
+            type="button"
+            className={`chip ${slipBps === b ? "active" : ""}`}
+            onClick={() => setSlipBps(b)}
+          >
+            {b / 100}%
+          </button>
+        ))}
+      </div>
+
       <button
         type="button"
-        className="swap-cta"
+        className={`swap-cta ${ctaAction === swap ? (side === "buy" ? "is-buy" : "is-sell") : ""}`}
         disabled={ctaDisabled}
         onClick={ctaAction}
       >
@@ -1057,21 +1093,34 @@ function LpPanel(props: {
     query: { enabled: !!address && mode === "add" && parsed > 0n },
   });
 
-  const { writeContract, data: hash, isPending, error } = useWriteContract();
-  const { isSuccess } = useWaitForTransactionReceipt({ hash });
+  const { writeContract, data: hash, isPending: isSigning, error: sendError } = usePaddedWrite();
+  const {
+    isSuccess,
+    isLoading: isConfirming,
+    error: receiptError,
+  } = useWaitForTransactionReceipt({ hash, query: { retry: false } });
+  // A mined-but-reverted tx shows up as a receipt error, not a send error.
+  const error = sendError ?? receiptError;
+  const isPending = isSigning || isConfirming;
+  const busyLabel = isSigning ? "Confirm in wallet…" : "Confirming…";
 
+  // Which tx is in flight: an approval keeps the typed amount, a deposit/withdraw clears it.
+  const lastAction = useRef<"approve" | "submit">("submit");
+  const handledHash = useRef<string | undefined>(undefined);
+  const { onDone } = props;
   useEffect(() => {
-    if (isSuccess) {
-      props.onDone();
-      void refetchAllowance();
-      setAmount("");
-    }
-  }, [isSuccess, props, refetchAllowance]);
+    if (!isSuccess || !hash || handledHash.current === hash) return;
+    handledHash.current = hash;
+    onDone();
+    void refetchAllowance();
+    if (lastAction.current === "submit") setAmount("");
+  }, [isSuccess, hash, onDone, refetchAllowance]);
 
   const needsApprove =
     mode === "add" && parsed > 0n && (allowance === undefined || allowance < parsed);
 
   function approve() {
+    lastAction.current = "approve";
     writeContract({
       address: addresses.quote,
       abi: erc20Abi,
@@ -1081,6 +1130,7 @@ function LpPanel(props: {
   }
 
   function submit() {
+    lastAction.current = "submit";
     if (mode === "add") {
       writeContract({
         address: props.pool.hook,
@@ -1153,7 +1203,7 @@ function LpPanel(props: {
       <div className="row">
         {needsApprove && (
           <button type="button" disabled={props.disabled || isPending} onClick={approve}>
-            Approve USDG
+            {isPending && lastAction.current === "approve" ? busyLabel : "Approve USDG"}
           </button>
         )}
         <button
@@ -1162,11 +1212,48 @@ function LpPanel(props: {
           disabled={props.disabled || isPending || parsed === 0n || needsApprove}
           onClick={submit}
         >
-          {isPending ? "Submitting…" : mode === "add" ? "Add backing" : "Remove backing"}
+          {isPending && lastAction.current === "submit"
+            ? busyLabel
+            : mode === "add"
+              ? "Add backing"
+              : "Remove backing"}
         </button>
       </div>
       {error && <p className="err">{error.message.split("\n")[0]}</p>}
       {isSuccess && <p className="ok">Transaction confirmed</p>}
     </section>
   );
+}
+
+function fmtShortLev(h: Health): string {
+  const v = shortLeverage(h);
+  return v === undefined ? "—" : formatLeverage(v);
+}
+
+/**
+ * `useWriteContract` with a padded gas limit. Swaps and LP actions can re-mark the pool when a
+ * new oracle print lands between the wallet's estimate and inclusion, which costs more gas than
+ * the estimate saw; MetaMask uses the bare estimate and the tx dies OutOfGas. Estimate here and
+ * add 50%. If the estimate itself reverts, send without a limit so the wallet shows the error.
+ */
+function usePaddedWrite() {
+  const w = useWriteContract();
+  const client = usePublicClient();
+  const { address } = useAccount();
+  const { writeContract } = w;
+  const write = useCallback(
+    async (req: Parameters<typeof writeContract>[0]) => {
+      let gas: bigint | undefined;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const est = await client!.estimateContractGas({ ...(req as any), account: address });
+        gas = (est * 3n) / 2n;
+      } catch {
+        gas = undefined;
+      }
+      writeContract({ ...req, gas } as Parameters<typeof writeContract>[0]);
+    },
+    [client, address, writeContract],
+  );
+  return { ...w, writeContract: write };
 }

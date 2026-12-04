@@ -1,34 +1,78 @@
+@font-face {
+  font-family: "Matter";
+  src: url("/fonts/Matter-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Matter";
+  src: url("/fonts/Matter-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Matter";
+  src: url("/fonts/Matter-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Matter";
+  src: url("/fonts/Matter-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
+  /* Folio light theme tokens (Folio app/styles/base.css [data-theme="light"]): the cream. */
   color-scheme: light;
-  --bg: #f6f4ef;
-  --ink: #0a0b09;
-  --ink-soft: #1111118c;
-  --ink-subtle: #1116;
-  --card: #fff;
-  --panel: #ececec;
-  --line: #1111111a;
-  --brand: #5cdf86;
-  --brand-ink: #0a0b09;
-  --brand-hover: color-mix(in srgb, var(--brand) 86%, #0e5c3c);
+  --bg: #F3EEE2;
+  --surface-2: #FBF9F3;
+  --ink: #121010;
+  --ink-soft: rgba(18, 16, 16, 0.64);
+  --ink-subtle: rgba(18, 16, 16, 0.45);
+  --card: #FBF9F3;
+  --panel: #FBF9F3;
+  --well: #F3EEE2;
+  --line: #E8E1D0;
+  --line-strong: #E8E1D0;
+  --hover-fill: #F3EEE2;
+  --soft-fill: #F3EEE2;
+  /* Primary buttons are espresso on cream; peach marks the chosen chip. */
+  --brand: #261108;
+  --brand-2: #F3D8C9;
+  --brand-ink: #FFFEFB;
+  --brand-hover: color-mix(in srgb, #261108 88%, #fff);
+  --peach: #EFCDBA;
+  --sky: #7EBAFB;
+  --chip-on: #EFCDBA;
+  --chip-on-ink: #121010;
+  /* Gains / Buy and losses / Sell: dark inks for text, brighter fills for buttons. */
+  --up: #4F7D44;
+  --up-fill: #83CB75;
+  --up-ink: #121010;
+  --down: #B84A32;
+  --down-fill: #F2574B;
+  --warn: #AB4A10;
   --accent-lime: #d4fc50;
-  --up: var(--brand);
-  --down: #ff4d4d;
-  --warn: #c98500;
-  --peach: #ffb98a;
-  --mint: #a8e6cf;
-  --sky: #aed9ff;
-  --rose: #ffc2d4;
-  --radius: 24px;
-  --radius-card: 20px;
-  --radius-sm: 14px;
-  --radius-pill: 999px;
-  --shadow-card: 0 2px 12px #1111110a;
-  --shadow-float: 0 1px 2px #1111110a, 0 8px 24px #1111110f;
+  --mint: #83CB75;
+  --rose: #F2574B;
+  --radius: 7.5px;
+  --radius-card: 7.5px;
+  --radius-sm: 5px;
+  --radius-chip: 2.5px;
+  --radius-pill: 5px;
+  --shadow-card: 0 2px 8px rgba(38, 17, 8, 0.07);
+  --shadow-float: 0 6px 18px rgba(38, 17, 8, 0.10);
+  --glass-float: #FBF9F3;
   --nav-h: 64px;
   --max: 1080px;
-  --font-sans: "Inter", ui-sans-serif, -apple-system, "Segoe UI", system-ui,
-    sans-serif;
-  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "Matter", ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-serif: var(--font-sans);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   font-family: var(--font-sans);
   background: var(--bg);
@@ -138,9 +182,9 @@ main {
   gap: 1rem;
   min-height: var(--nav-h);
   padding: 8px 10px 8px 14px;
-  background: #ffffffb8;
-  border: 1px solid #fffc;
-  border-radius: 28px;
+  background: var(--glass-float);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   box-shadow: var(--shadow-float);
   backdrop-filter: blur(20px) saturate(160%);
 }
@@ -158,7 +202,7 @@ main {
 .brand-mark {
   width: 32px;
   height: 32px;
-  border-radius: 11px;
+  border-radius: var(--radius-sm);
   background: var(--brand);
   color: var(--brand-ink);
   display: grid;
@@ -187,7 +231,7 @@ main {
 .nav-links a:hover,
 .nav-links a.is-active {
   color: var(--ink);
-  background: #1313130a;
+  background: var(--soft-fill);
 }
 
 .nav-current {
@@ -204,11 +248,11 @@ main {
 /* —— type —— */
 
 h1 {
-  font-family: var(--font-serif);
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  font-size: clamp(40px, 7vw, 68px);
-  line-height: 0.95;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  font-size: clamp(32px, 5vw, 44px);
+  line-height: 1.05;
   margin: 0;
 }
 
@@ -269,8 +313,9 @@ h2 {
 button {
   font: inherit;
   cursor: pointer;
-  border: 1px solid transparent;
-  background: #1313130a;
+  /* Folio light: a default button is a card plate with a hairline, so it reads on the cream. */
+  border: 1px solid var(--line);
+  background: var(--card);
   color: inherit;
   border-radius: var(--radius-sm);
   padding: 0.5rem 0.9rem;
@@ -278,7 +323,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: #13131314;
+  background: var(--hover-fill);
 }
 
 button.primary,
@@ -306,9 +351,9 @@ button.ghost {
 }
 
 button.warn-btn {
-  background: #fff4d6;
-  border-color: #e8c56b;
-  color: #6b4e00;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: var(--warn);
 }
 
 button:disabled {
@@ -320,8 +365,8 @@ button.max {
   padding: 0.15rem 0.5rem;
   font-size: 0.72rem;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--brand) 22%, transparent);
-  color: #0e5c3c;
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+  color: var(--brand);
 }
 
 .filters,
@@ -332,8 +377,8 @@ button.max {
   gap: 4px;
   width: fit-content;
   padding: 4px;
-  background: #1313130a;
-  border-radius: 16px;
+  background: var(--soft-fill);
+  border-radius: var(--radius);
 }
 
 .filters button,
@@ -341,7 +386,7 @@ button.max {
 .seg button {
   background: transparent;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   padding: 0.4rem 0.85rem;
   font-size: 0.88rem;
 }
@@ -350,16 +395,19 @@ button.max {
 .tabs button.active,
 .seg button.active,
 button.active {
-  background: #fff;
-  box-shadow: 0 1px 3px #11111114;
+  background: var(--chip-on);
+  color: var(--chip-on-ink);
+  box-shadow: none;
 }
 
 .seg button.active.buy {
-  background: color-mix(in srgb, var(--brand) 35%, #fff);
+  background: color-mix(in srgb, var(--up) 18%, transparent);
+  color: var(--up);
 }
 
 .seg button.active.sell {
-  background: color-mix(in srgb, var(--down) 18%, #fff);
+  background: color-mix(in srgb, var(--down) 18%, transparent);
+  color: var(--down);
 }
 
 .tabs {
@@ -393,15 +441,15 @@ input {
   padding: 0.7rem 0.85rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--well);
   color: inherit;
   margin-bottom: 0.65rem;
 }
 
 input:focus {
   outline: none;
-  border-color: color-mix(in srgb, var(--brand) 70%, #111);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 28%, transparent);
+  border-color: color-mix(in srgb, var(--sky) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sky) 22%, transparent);
 }
 
 .row {
@@ -447,9 +495,9 @@ a.create-link {
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  background: #fff;
-  border: 1px solid #fffc;
-  border-radius: 28px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: 0 14px;
   min-height: 48px;
   box-shadow: var(--shadow-float);
@@ -475,8 +523,8 @@ a.create-link {
   font: inherit;
   font-size: 0.72rem;
   padding: 0.15rem 0.4rem;
-  border-radius: 6px;
-  background: #1313130a;
+  border-radius: var(--radius-sm);
+  background: var(--soft-fill);
   color: var(--ink-subtle);
 }
 
@@ -513,7 +561,7 @@ a.pool-card {
 }
 
 a.pool-card:hover {
-  background: #1a1a1a0d;
+  background: var(--hover-fill);
   transform: translateY(-2px);
 }
 
@@ -521,7 +569,7 @@ a.pool-card:hover {
   position: relative;
   aspect-ratio: 16 / 10;
   background: var(--bg);
-  border-radius: 14px;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -571,28 +619,28 @@ a.pool-card h2 {
 .token-mark-xs {
   width: 24px;
   height: 24px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 0.48rem;
 }
 
 .token-mark-sm {
   width: 36px;
   height: 36px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   font-size: 0.7rem;
 }
 
 .token-mark-md {
   width: 52px;
   height: 52px;
-  border-radius: 16px;
+  border-radius: var(--radius);
   font-size: 0.85rem;
 }
 
 .token-mark-lg {
   width: 88px;
   height: 88px;
-  border-radius: 22px;
+  border-radius: var(--radius);
   font-size: 1.15rem;
 }
 
@@ -600,14 +648,14 @@ a.pool-card h2 {
   font-size: 0.72rem;
   padding: 0.2rem 0.55rem;
   border-radius: var(--radius-pill);
-  background: #fff;
+  background: var(--well);
   border: 1px solid var(--line);
 }
 
 .badge.ok {
-  color: #0e5c3c;
+  color: var(--up);
   border-color: transparent;
-  background: color-mix(in srgb, var(--brand) 45%, #fff);
+  background: color-mix(in srgb, var(--up) 14%, transparent);
 }
 
 .badge.ok::before {
@@ -616,14 +664,14 @@ a.pool-card h2 {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #0e5c3c;
+  background: var(--up);
   margin-right: 0.35rem;
   vertical-align: middle;
 }
 
 .badge.warn {
-  color: #6b4e00;
-  background: #fff4d6;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
   border-color: transparent;
 }
 
@@ -666,7 +714,7 @@ a.back:hover {
 
 .card {
   background: var(--card);
-  border: 1px solid #fffc;
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
   padding: 1.1rem 1.15rem;
   margin-bottom: 0;
@@ -720,7 +768,7 @@ a.back:hover {
 }
 
 .price-delta.up {
-  color: #1a8a4a;
+  color: var(--up);
 }
 
 .price-delta.down {
@@ -735,7 +783,7 @@ a.back:hover {
 .price-chart-frame {
   height: 280px;
   width: 100%;
-  border-radius: 16px;
+  border-radius: var(--radius);
 }
 
 .chart-ranges {
@@ -746,7 +794,7 @@ a.back:hover {
   display: flex;
   gap: 2px;
   padding: 2px;
-  background: color-mix(in srgb, var(--bg) 70%, #fff);
+  background: var(--soft-fill);
   border-radius: var(--radius-pill);
 }
 
@@ -762,7 +810,8 @@ a.back:hover {
 }
 
 .chart-range.is-on {
-  background: #1313130e;
+  background: var(--chip-on);
+  color: var(--chip-on-ink);
   color: var(--ink);
 }
 
@@ -791,19 +840,19 @@ a.back:hover {
   display: inline-block;
   width: 8px;
   height: 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-sm);
   margin-right: 6px;
   vertical-align: 0.05em;
 }
 
 .legend-swatch.mark {
-  background: #0a0b09;
+  background: var(--ink);
 }
 
 .legend-swatch.overlay {
   width: 14px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-chip);
   vertical-align: 0.15em;
 }
 
@@ -831,7 +880,7 @@ a.back:hover {
 }
 
 .swap-tab.is-on {
-  background: #1313130a;
+  background: var(--soft-fill);
   color: var(--ink);
 }
 
@@ -843,8 +892,9 @@ a.back:hover {
 }
 
 .swap-leg {
-  background: var(--panel);
-  border-radius: 20px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   padding: 12px 14px 10px;
 }
 
@@ -891,12 +941,12 @@ a.back:hover {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 46%;
-  background: #fff;
+  background: var(--well);
   border-radius: var(--radius-pill);
   padding: 4px 10px 4px 4px;
   font-size: 0.92rem;
   font-weight: 600;
-  box-shadow: 0 1px 3px #11111114;
+  box-shadow: none;
 }
 
 .token-chip span {
@@ -929,14 +979,14 @@ a.back:hover {
   padding: 0;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   border: 4px solid var(--card);
-  background: var(--panel);
+  background: var(--hover-fill);
   transform: translate(-50%, -50%);
 }
 
 .swap-flip:hover:not(:disabled) {
-  background: #e4e4e4;
+  background: var(--hover-fill);
 }
 
 .swap-rate {
@@ -948,7 +998,7 @@ a.back:hover {
   margin-top: 10px;
   min-height: 52px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--radius);
   background: var(--brand);
   color: var(--brand-ink);
   font-size: 1rem;
@@ -961,7 +1011,7 @@ a.back:hover {
 
 .swap-cta:disabled {
   opacity: 1;
-  background: #ececec;
+  background: var(--soft-fill);
   color: var(--ink-soft);
 }
 
@@ -993,8 +1043,8 @@ a.back:hover {
 }
 
 .warn-banner {
-  background: #fff4d6;
-  color: #6b4e00;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
 }
 
 .err {
@@ -1004,7 +1054,7 @@ a.back:hover {
 }
 
 .ok {
-  color: #0e5c3c;
+  color: var(--up);
   font-size: 0.85rem;
   margin-top: 0.5rem;
 }
@@ -1075,7 +1125,7 @@ a.back:hover {
   }
 
   .nav-inner {
-    border-radius: 22px;
+    border-radius: var(--radius);
     padding-inline: 10px;
   }
 
@@ -1103,7 +1153,7 @@ a.back:hover {
   .token-mark-lg {
     width: 64px;
     height: 64px;
-    border-radius: 18px;
+    border-radius: var(--radius);
     font-size: 0.95rem;
   }
 
@@ -1142,4 +1192,67 @@ a.back:hover {
   a.pool-card:hover {
     transform: none;
   }
+}
+
+/* Swap panel: max-slippage chips */
+.slippage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.slippage .chip {
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.slippage .chip.active {
+  background: var(--chip-on);
+  color: var(--chip-on-ink);
+  border-color: transparent;
+}
+
+/* —— Folio rebrand —— */
+
+/* Folio's ground is flat: no pastel blobs. */
+.blobs {
+  display: none;
+}
+
+/* The Folio wordmark replaces the "f" tile. */
+.brand-wordmark {
+  display: block;
+  height: 20px;
+  width: auto;
+}
+
+/* Buy / Long in the gain mint, Sell in the loss red; peach stays for approvals and other steps. */
+.swap-cta.is-buy {
+  background: var(--up-fill);
+  color: var(--up-ink);
+}
+.swap-cta.is-buy:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--up-fill) 88%, #000);
+}
+.swap-cta.is-sell {
+  background: var(--down-fill);
+  color: #fff;
+}
+.swap-cta.is-sell:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--down-fill) 88%, #000);
+}
+
+/* Token logos (Folio's stock and coin marks) sit on a dark plate. */
+.token-mark.has-logo {
+  background: transparent !important;
+  padding: 0;
+  overflow: hidden;
+}
+.token-mark.has-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }

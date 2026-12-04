@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Read-only pool snapshot. usage: snap.sh <hook> [trader]   (needs ETH_RPC_URL)
-H=$1; T=${2:-0x04b604Bab2Bde035308749605CB34ABa1530C75e}
+# Read-only pool snapshot. usage: snap.sh <hook> [wallet]   (needs ETH_RPC_URL)
+# [wallet] defaults to the address of $TRADER_PRIVATE_KEY, or $SNAP_WALLET if set.
+H=${1:?usage: snap.sh <hook> [wallet]}
+T=${2:-${SNAP_WALLET:-}}
+[ -z "$T" ] && [ -n "$TRADER_PRIVATE_KEY" ] && T=$(cast wallet address --private-key "$TRADER_PRIVATE_KEY")
+[ -n "$T" ] || { echo "pass a wallet address or set SNAP_WALLET / TRADER_PRIVATE_KEY" >&2; exit 1; }
 O=$(cast call $H 'oracle()(address)'); R=$(cast call $H 'risk()(address)'); S=$(cast call $H 'synth()(address)')
 f() { cast --from-wei "$(echo $1 | awk '{print $1}')"; }
 P=$(cast call $O 'price()(uint256)' 2>/dev/null | awk '{print $1}')

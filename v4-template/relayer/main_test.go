@@ -23,7 +23,7 @@ func TestAdapterTiers(t *testing.T) {
 	os.Setenv("DATA_STREAMS_USER_SECRET", "s")
 	os.Setenv("RELAYER_PRIVATE_KEY", "00")
 	feed := "0x000b1d44b9c8ef5a3a2c1e0d1a9d1c1b8f6a7e5d4c3b2a190807060504030201"
-	os.Setenv("ADAPTERS", "0x5c3E2d381871DF6FD486Abd0aCa44f91C1d5cF3d:"+feed+",0x00328A04e15Bc3aC94899cEeA444b740bAeF39eB:"+feed+":0.4:2")
+	os.Setenv("ADAPTERS", "0x0000000000000000000000000000000000000001:"+feed+",0x0000000000000000000000000000000000000002:"+feed+":0.4:2")
 	c, err := loadConfig()
 	if err != nil {
 		t.Skipf("config needs other env: %v", err)
