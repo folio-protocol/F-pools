@@ -115,7 +115,7 @@ export function formatCapacity(wad: bigint): string {
   return `${pct.toFixed(1)}% headroom`;
 }
 
-/** Book-level compounding multiplier a buyer gets (WAD, e.g. 5e18 → "5.0×"). */
+/** Leverage multiplier (WAD, e.g. 5e18 → "5.00×"). Two decimals so small short-side values stay visible. */
 export function formatLeverage(wad: bigint): string {
-  return `${formatWadUsd(wad, 1)}×`;
+  return `${formatWadUsd(wad, 2)}×`;
 }

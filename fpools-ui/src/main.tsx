@@ -9,7 +9,11 @@ import { App } from "./App";
 import { wagmiConfig } from "./wagmi";
 import "./styles.css";
 
-const queryClient = new QueryClient();
+// Local nodes (Anvil demo / testnet fork) are free to poll: keep marks and balances live.
+const localRpc = /127\.0\.0\.1|localhost/.test(import.meta.env.VITE_RPC_URL ?? "");
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchInterval: localRpc ? 3000 : false } },
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

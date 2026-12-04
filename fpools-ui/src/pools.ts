@@ -26,6 +26,8 @@ export type PoolConfig = {
   chainlinkFeed?: Address;
   origin?: PoolOrigin;
   note?: string;
+  /** Max book leverage for labels (default 5). */
+  maxLeverage?: number;
 };
 
 export function overlaySource(pool: PoolConfig): OverlaySource {
@@ -75,6 +77,25 @@ if (demoHook && demoSynth) {
   });
 }
 
+/**
+ * Extra local markets (e.g. a testnet fork demo), as a JSON array of partial PoolConfig in
+ * `VITE_DEMO_POOLS`. Each entry needs id, name, hook and synth; the rest defaults to NVDA stock.
+ */
+const demoPoolsJson = import.meta.env.VITE_DEMO_POOLS as string | undefined;
+if (demoPoolsJson) {
+  for (const p of JSON.parse(demoPoolsJson) as Partial<PoolConfig>[]) {
+    POOLS.push({
+      symbol: p.name!,
+      underlying: "NVDA",
+      fee: 3000,
+      tickSpacing: 60,
+      status: "active",
+      oracleKind: "stock",
+      ...p,
+    } as PoolConfig);
+  }
+}
+
 export function getPool(
   id: string | undefined,
   catalog: PoolConfig[] = POOLS,
@@ -108,16 +129,7 @@ export function tokenTint(underlying: string): string {
   }
 }
 
-/** Darker stroke for charts — plate tints wash out on cream. */
-export function chartOverlayColor(underlying: string): string {
-  switch (underlying) {
-    case "TSLA":
-      return "#d63b32";
-    case "PONS":
-      return "#2f7a14";
-    case "NVDA":
-      return "#1a8a4a";
-    default:
-      return "#1a8a4a";
-  }
+/** Chart overlay (oracle / spot) stroke: Folio's sky, the chart's secondary series. */
+export function chartOverlayColor(_underlying: string): string {
+  return "#7EBAFB";
 }

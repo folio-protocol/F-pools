@@ -4,6 +4,8 @@ import {
   ColorType,
   LineSeries,
   createChart,
+  TickMarkType,
+  type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
 import {
@@ -49,13 +51,13 @@ export function MarkChart({
       autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
-        textColor: "#1111118c",
-        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        textColor: "rgba(18, 16, 16, 0.64)",
+        fontFamily: 'Matter, ui-sans-serif, system-ui, sans-serif',
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#11111112" },
-        horzLines: { color: "#11111112" },
+        vertLines: { color: "#E8E1D0" },
+        horzLines: { color: "#E8E1D0" },
       },
       rightPriceScale: {
         borderVisible: false,
@@ -65,19 +67,39 @@ export function MarkChart({
         borderVisible: false,
         timeVisible: range === "1H" || range === "1D",
         secondsVisible: range === "1H",
+        // Chart times are unix seconds; show them in the viewer's time zone, not UTC.
+        tickMarkFormatter: (t: Time, type: TickMarkType) => {
+          const d = new Date((t as number) * 1000);
+          switch (type) {
+            case TickMarkType.Year:
+              return String(d.getFullYear());
+            case TickMarkType.Month:
+              return d.toLocaleDateString(undefined, { month: "short" });
+            case TickMarkType.DayOfMonth:
+              return String(d.getDate());
+            case TickMarkType.TimeWithSeconds:
+              return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            default:
+              return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+          }
+        },
+      },
+      localization: {
+        timeFormatter: (t: Time) => new Date((t as number) * 1000).toLocaleString(),
       },
       crosshair: {
-        horzLine: { color: "#11111133", labelBackgroundColor: "#0a0b09" },
-        vertLine: { color: "#11111133", labelBackgroundColor: "#0a0b09" },
+        horzLine: { color: "rgba(18, 16, 16, 0.25)", labelBackgroundColor: "#261108" },
+        vertLine: { color: "rgba(18, 16, 16, 0.25)", labelBackgroundColor: "#261108" },
       },
       handleScroll: { mouseWheel: false, pressedMouseMove: true },
       handleScale: { mouseWheel: false, pinch: true },
     });
 
     const area = chart.addSeries(AreaSeries, {
-      lineColor: "#0a0b09",
-      topColor: "rgba(92, 223, 134, 0.45)",
-      bottomColor: "rgba(92, 223, 134, 0.02)",
+      // Folio light: ink mark over a soft green wash; the oracle overlay is the sky secondary series.
+      lineColor: "#121010",
+      topColor: "rgba(131, 203, 117, 0.35)",
+      bottomColor: "rgba(131, 203, 117, 0)",
       lineWidth: 2,
       priceLineVisible: false,
       lastValueVisible: mark.length > 0,

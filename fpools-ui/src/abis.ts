@@ -176,7 +176,6 @@ export const riskManagerAbi = [
       { name: "pOracle", type: "uint256", indexed: false },
       { name: "pTarget", type: "uint256", indexed: false },
       { name: "leverage", type: "uint256", indexed: false },
-      { name: "shortWiped", type: "bool", indexed: false },
     ],
   },
 ] as const;

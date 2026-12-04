@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Stress scenarios on a LOCAL anvil fork of Robinhood testnet (nothing touches the live chain).
 Overwrites the Data Streams adapter's cached price/status to simulate shocks, close, stale oracle.
-needs: relayer/.env sourced (RPC_URL, RELAYER_PRIVATE_KEY, TRADER_PRIVATE_KEY)."""
+Setup: see script/testnet/README.md. Needs these env vars (copy script/testnet/.env.example):
+  RPC_URL, RELAYER_PRIVATE_KEY (LP wallet), TRADER_PRIVATE_KEY,
+  ADAPTER_ADDRESS, TESTNET_USDG, HOOK_5X and/or HOOK_500X."""
 import os, subprocess, sys, time, json
 
 RPC = os.environ["RPC_URL"]; PORT = "8546"; FORK = f"http://127.0.0.1:{PORT}"
 LPK = os.environ["RELAYER_PRIVATE_KEY"]; TRK = os.environ["TRADER_PRIVATE_KEY"]
-ADAPTER = "0x5c3E2d381871DF6FD486Abd0aCa44f91C1d5cF3d"
-TUSDG = "0x0751e08E603057B0DD6339e1f976abBdc7968513"
-H = {"5x": "0xcA66Eeb4E01A50f01eC38059a4d873Dc79b6a888", "500x": "0x24d406372a11846c95B001c9e152fD31A893E888"}
-LP = "0x04b604Bab2Bde035308749605CB34ABa1530C75e"; TR = "0x733d64CC2FfbE5DED0cCF93EF0e468052Fe4AE9c"
+ADAPTER = os.environ["ADAPTER_ADDRESS"]
+TUSDG = os.environ["TESTNET_USDG"]
+H = {k: os.environ[v] for k, v in (("5x", "HOOK_5X"), ("500x", "HOOK_500X")) if os.environ.get(v)}
+# Wallet addresses are derived from the keys, never hard-coded.
+def _addr(pk): return subprocess.run(["cast", "wallet", "address", "--private-key", pk], capture_output=True, text=True, check=True).stdout.strip()
+LP = _addr(LPK); TR = _addr(TRK)
 
 def sh(cmd, check=True):
     p = subprocess.run(cmd, capture_output=True, text=True)
@@ -110,7 +114,9 @@ def s_crash2(hook):
 
 SC = {"crash2": s_crash2, "down": s_down, "up": s_up, "crash": s_crash, "closed": s_closed, "stale": s_stale}
 if __name__ == "__main__":
-    pool = sys.argv[1]; names = sys.argv[2:] or list(SC)
+    pool = sys.argv[1]
+    if pool not in H: sys.exit(f"set HOOK_{pool.upper()} (see script/testnet/.env.example)")
+    names = sys.argv[2:] or list(SC)
     node = subprocess.Popen(["anvil", "--fork-url", RPC, "--port", PORT, "--silent"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(60):

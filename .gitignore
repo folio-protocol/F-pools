@@ -1,4 +1,4 @@
-# Private / local-only (notes, keys, non-public docs)
+# Private / local-only
 /local
 notes.txt
 
@@ -10,6 +10,7 @@ notes.txt
 .claude/
 AGENTS.md
 skills-lock.json
+.vscode/
 
 # Secrets
 .env
@@ -42,3 +43,9 @@ v4-template/broadcast/**/dry-run/
 
 # local demo state (generated)
 .demo/
+
+# Matter (Folio brand face) is a TRIAL license: local use only, never commit
+/fpools-ui/public/fonts/
+
+# testnet-fork demo state (snapshot, logs)
+/.demo-fork/
